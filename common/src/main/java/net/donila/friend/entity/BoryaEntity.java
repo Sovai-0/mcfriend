@@ -110,6 +110,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Direction.Axis;
 import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -228,6 +229,7 @@ public class BoryaEntity extends WalkerEntity implements Faced, Speaks {
     public static final long УДАРЫ_ОКНО = 2400L;
     private UUID дуетсяНа;
     private long дуетсяДо = -1L;
+    private boolean принялИзвинение;
     private long обидаЗаСтенуДо = -1L;
     private long обидаЗаДобычуДо = -1L;
     private long обидаЗаВодуДо = -1L;
@@ -1042,6 +1044,7 @@ public class BoryaEntity extends WalkerEntity implements Faced, Speaks {
     public void дуться(Player на, long до) {
         this.дуетсяНа = на.getUUID();
         this.дуетсяДо = до;
+        this.принялИзвинение = false;
     }
 
     public boolean дуетсяНа(Entity кто) {
@@ -2501,8 +2504,28 @@ public class BoryaEntity extends WalkerEntity implements Faced, Speaks {
         return Collections.unmodifiableCollection(this.подобрано);
     }
 
+    private void принятьИзвинение(ItemStack what, Player from) {
+        if (this.level().isClientSide || this.принялИзвинение || !this.дуетсяНа(from)) return;
+        if (!what.has(DataComponents.FOOD) && Цветы.вид(what) == null) return;
+
+        long сейчас = this.level().getGameTime();
+        long до = this.дуетсяДо;
+        this.дуетсяДо = сейчас + (до - сейчас) / 2;
+        this.принялИзвинение = true;
+        // Причина обиды определяется совпадением сроков. Другую обиду не трогаем.
+        if (this.обиделсяДо == до) {
+            this.обиделсяДо = this.дуетсяДо;
+            if (this.обидаЗаВодуДо == до) this.обидаЗаВодуДо = this.дуетсяДо;
+            if (this.обидаЗаПечкуДо == до) this.обидаЗаПечкуДо = this.дуетсяДо;
+            if (this.обидаЗаДобычуДо == до) this.обидаЗаДобычуДо = this.дуетсяДо;
+            if (this.обидаЗаСтенуДо == до) this.обидаЗаСтенуДо = this.дуетсяДо;
+        }
+        from.displayClientMessage(Component.translatable("mcfriend.gift.apology"), true);
+    }
+
     private void noteGift(ItemStack what, Player from) {
         if (from != null && !what.isEmpty()) {
+            this.принятьИзвинение(what, from);
             Task now = this.tasks.current();
             this.diary
                 .write(
@@ -3366,6 +3389,7 @@ public class BoryaEntity extends WalkerEntity implements Faced, Speaks {
         this.голод.load(nbt, this.level().getGameTime());
         this.постройка.load(nbt);
         this.дуетсяНа = nbt.hasUUID("ДуетсяНа") ? nbt.getUUID("ДуетсяНа") : null;
+        this.принялИзвинение = nbt.getBoolean("ПринялИзвинение");
         this.дуетсяДо = nbt.contains("ДуетсяДо") ? Math.min(nbt.getLong("ДуетсяДо"), this.level().getGameTime() + 1200L) : -1L;
         this.дроваОтказ = nbt.getString("ДроваОтказ");
         if (nbt.contains("Выключатели")) {
@@ -3458,6 +3482,7 @@ public class BoryaEntity extends WalkerEntity implements Faced, Speaks {
         if (this.дуетсяНа != null) {
             nbt.putUUID("ДуетсяНа", this.дуетсяНа);
             nbt.putLong("ДуетсяДо", this.дуетсяДо);
+            nbt.putBoolean("ПринялИзвинение", this.принялИзвинение);
         }
 
         nbt.putString("ДроваОтказ", this.дроваОтказ);
